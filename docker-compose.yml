@@ -64,7 +64,9 @@ services:
     container_name: prefect-server
     restart: unless-stopped
     command: prefect server start --host 0.0.0.0
-    mem_limit: 512m
+    # 512m thrashed once prefect_db grew (8M major page faults, 100 MB/s of re-reads, DB connects
+    # timing out). The cap does not clean anything; scripts/prefect_retention.sql does, weekly.
+    mem_limit: 1g
     env_file: ./.env.production
     depends_on:
       db:
