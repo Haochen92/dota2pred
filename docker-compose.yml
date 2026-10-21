@@ -91,11 +91,18 @@ services:
     ports:
       - "3050:3000"
     env_file: ./.env.production
+    # Next's image optimizer writes resized images under .next/cache; the runner stage copies
+    # .next in as root and runs as nextjs (uid 1001), so every write failed (EACCES) and every
+    # image was re-optimized on every request. A capped tmpfs gives it a writable dir off /home.
+    tmpfs:
+      - /app/.next/cache:size=256m,uid=1001,gid=65533
     depends_on:
       api-service:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:3000"]
+      # The runner image has wget, not curl: the curl check failed 170k times over 8 weeks.
+      # 127.0.0.1, not localhost: busybox wget resolves localhost to ::1 and Next listens on IPv4.
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000"]
       interval: 30s
       timeout: 10s
       retries: 3
