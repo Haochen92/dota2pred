@@ -284,6 +284,21 @@ class AppContainer(containers.DeclarativeContainer):
     )
 
 
+async def _configure_hero_map(container: AppContainer) -> Dict[int, str]:
+    """Resolve the async DB resource, then load and install the hero lookup.
+
+    ``db_session_factory`` is an async ``providers.Resource``: calling the provider
+    returns an awaitable for the sessionmaker, not the sessionmaker itself.
+    """
+    session_factory = await container.db_session_factory()
+    async with session_factory() as session:
+        logger.info("Fetching hero map from database...")
+        hero_repo = HeroesRepository(session=session)
+        hero_map_data = await hero_repo.get_hero_id_map()
+        container.hero_map.override(providers.Object(hero_map_data))
+    return hero_map_data
+
+
 @flow(name="start live orchestrator", timeout_seconds=400)
 async def start_application() -> None:
     """
@@ -306,11 +321,7 @@ async def start_application() -> None:
         logger.info(f"Model metadata configured for version: {metadata.version_metadata}")
 
         # Fetch Hero Map
-        async with container.db_session_factory()() as session:
-            logger.info("Fetching hero map from database...")
-            hero_repo = HeroesRepository(session=session)
-            hero_map_data = await hero_repo.get_hero_id_map()
-            container.hero_map.override(providers.Object(hero_map_data))
+        hero_map_data = await _configure_hero_map(container)
         logger.info(f"Hero map configured with {len(hero_map_data)} heroes.")
 
         application = await container.app()
