@@ -7,6 +7,7 @@ from datetime import datetime
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc
 
+from dota_oracle_common.constants.hyperparam_config import HERO_FEATURES_HYPERPARAMS
 from dota_oracle_common.models.api.schema import PublicMatchPredictionDTO
 from dota_oracle_common.models.match import PublicMatchTable
 
@@ -146,26 +147,28 @@ def _calculate_feature_from_stats(
         prior_count: The weight of the prior (virtual past games).
 
     Returns:
-        The final feature value (radiant_wr_sum - dire_wr_sum).
+        The final feature value (radiant_avg_hero_wr - dire_avg_hero_wr). This must match
+        the `radiant_dire_hero_wr_diff` feature the public model was trained on, which is
+        the difference of the per-team MEAN hero win rates, not their sums.
     """
-    radiant_sum = sum(
-        _smoothed_wr(h, wins=wins, games=games, prior_mean=prior_mean, prior_count=prior_count)
-        for h in dto.radiant_heroes
-    )
-    dire_sum = sum(
-        _smoothed_wr(h, wins=wins, games=games, prior_mean=prior_mean, prior_count=prior_count) for h in dto.dire_heroes
-    )
 
-    return radiant_sum - dire_sum
+    def _team_avg_wr(heroes: List[int]) -> float:
+        if not heroes:
+            return prior_mean
+        return sum(
+            _smoothed_wr(h, wins=wins, games=games, prior_mean=prior_mean, prior_count=prior_count) for h in heroes
+        ) / len(heroes)
+
+    return _team_avg_wr(dto.radiant_heroes) - _team_avg_wr(dto.dire_heroes)
 
 
 async def create_public_inference_features(
     session: AsyncSession,
     dto: PublicMatchPredictionDTO,
     *,
-    prior_mean: float = 0.5,
-    prior_count: float = 50.0,
-    half_life_days: float = 60.0,
+    prior_mean: float = HERO_FEATURES_HYPERPARAMS.prior_mean,
+    prior_count: float = HERO_FEATURES_HYPERPARAMS.prior_count,
+    half_life_days: float = HERO_FEATURES_HYPERPARAMS.half_life_days,
     recent_match_limit: int = 50000,
 ) -> np.ndarray:
     """
@@ -193,8 +196,7 @@ async def create_public_inference_features(
 
     # Handle case with no historical data
     if not rows:
-        feature_value = (prior_mean * 5) - (prior_mean * 5)  # which is 0.0
-        return np.array([[feature_value]], dtype=np.float64)
+        return np.array([[0.0]], dtype=np.float64)
 
     # Step 2: Aggregate decayed stats using a dedicated helper
     wins, games = _calculate_decayed_hero_stats(
