@@ -68,6 +68,10 @@ services:
     # timing out). The cap does not clean anything; scripts/prefect_retention.sql does, weekly.
     mem_limit: 1g
     env_file: ./.env.production
+    # Prefect's server has no login, so it is not routed through Caddy. Open the UI by forwarding
+    # this port over SSH; the workers reach the API at http://prefect-server:4200/api on dota-pred.
+    ports:
+      - "127.0.0.1:4200:4200"
     depends_on:
       db:
         condition: service_healthy
