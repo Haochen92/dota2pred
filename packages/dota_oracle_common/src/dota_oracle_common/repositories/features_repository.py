@@ -29,22 +29,23 @@ class FeaturesRepository(BaseRepository):
         self,
         feature_instances: List[T],
         table_class: Type[T],
+        overwrite: bool = True,
     ) -> None:
         """
-        Upserts a list of SQLModel feature instances into the specified table.
+        Stores a list of SQLModel feature instances in the specified table.
 
         Args:
-            feature_instances: List of SQLModel instances to upsert (e.g., HeroFeaturesTable, TeamFeaturesTable).
+            feature_instances: List of SQLModel instances to store (e.g., HeroFeaturesTable, TeamFeaturesTable).
             table_class: The SQLModel table class representing the target table.
+            overwrite: If True (default), existing rows are replaced. If False, rows that already
+                exist are kept and only missing ones are inserted.
         """
         if not feature_instances:
             logger.warning(f"Received empty list for storing features in {table_class.__name__}. Skipping.")
             return
         try:
-            await self._upsert_data(
-                model_class=table_class,
-                instances=feature_instances,
-            )
+            store = self._upsert_data if overwrite else self._insert_data
+            await store(model_class=table_class, instances=feature_instances)
         except Exception as e:
             raise e
 

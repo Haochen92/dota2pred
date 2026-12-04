@@ -242,12 +242,19 @@ async def store_backfill_data(
         features_repo = FeaturesRepository(session)
         history_repo = HistoryRepository(session)
 
+        # Features that already exist were generated live and are the inputs behind a live
+        # prediction, so keep them: only matches with no features get them here.
         if filtered_data.hero_features:
-            await features_repo.store_features(filtered_data.hero_features, HeroFeaturesTable)
+            await features_repo.store_features(filtered_data.hero_features, HeroFeaturesTable, overwrite=False)
         if filtered_data.player_hero_features:
-            await features_repo.store_features(filtered_data.player_hero_features, PlayerHeroFeatureTable)
+            await features_repo.store_features(
+                filtered_data.player_hero_features, PlayerHeroFeatureTable, overwrite=False
+            )
         if filtered_data.team_features:
-            await features_repo.store_features(filtered_data.team_features, TeamFeaturesTable)
+            await features_repo.store_features(filtered_data.team_features, TeamFeaturesTable, overwrite=False)
+
+        # Decayed states are working state for future predictions, so they are corrected for
+        # the whole range from the earliest gap onward.
 
         if filtered_data.hero_states:
             await history_repo.upsert_hero_decayed_states(filtered_data.hero_states)
@@ -344,7 +351,8 @@ async def store_predictions(predictions: List[dict], model_metadata: ModelMetaDa
 
     async with database_session_factory_resource() as session_factory, session_factory() as session:
         pred_repo = PredictionRepository(session)
-        await pred_repo.store_match_predictions_bulk(to_upsert)
+        # Keep predictions that already exist (made live); only add the missing ones.
+        await pred_repo.store_match_predictions_bulk(to_upsert, overwrite=False)
         await session.commit()
 
     return len(to_upsert)
@@ -361,9 +369,9 @@ async def scheduled_backfill_flow(max_lookback_days: Optional[int] = None):
     1. Determines the earliest data gap.
     2. Fetches matches in a wide window to warm up historical state.
     3. Generates features and states for all matches in the window.
-    4. Persists the new features and states for matches within the gap.
+    4. Corrects the states from the gap onward; adds features only where a match has none.
     5. Runs inference on the newly generated features.
-    6. Stores the new predictions.
+    6. Stores predictions for matches that have none. Existing (live) predictions are kept.
     """
     model_metadata = await fetch_model_metadata()
     window = await determine_backfill_window(model_metadata.name, max_lookback_days)
@@ -396,7 +404,10 @@ async def scheduled_backfill_flow(max_lookback_days: Optional[int] = None):
 
     num_stored = await store_predictions(predictions, model_metadata)
 
-    logger.info(f"Backfill complete. Stored {num_stored} predictions for {len(match_ids)} matches.")
+    logger.info(
+        f"Backfill complete. Submitted {num_stored} predictions for {len(match_ids)} matches; "
+        f"existing predictions were kept."
+    )
 
     return {"processed_matches": len(match_ids), "stored_predictions": num_stored}
 

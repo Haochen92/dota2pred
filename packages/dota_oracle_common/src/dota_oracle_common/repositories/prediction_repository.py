@@ -38,22 +38,24 @@ class PredictionRepository(BaseRepository):
                 exc_info=True,
             )
 
-    async def store_match_predictions_bulk(self, match_predictions: List[MatchPredictionTable]) -> None:
+    async def store_match_predictions_bulk(
+        self, match_predictions: List[MatchPredictionTable], overwrite: bool = True
+    ) -> None:
         """
-        Bulk upsert a list of MatchPredictionTable instances.
+        Bulk store a list of MatchPredictionTable instances.
 
-        Uses BaseRepository._upsert_data to perform batched ON CONFLICT DO UPDATE upserts.
+        With overwrite=True (default), existing predictions are replaced (ON CONFLICT DO UPDATE).
+        With overwrite=False, existing predictions are kept and only missing ones are inserted
+        (ON CONFLICT DO NOTHING), so a prediction made live is not replaced after the fact.
         """
         if not match_predictions:
             logger.warning("Received empty list for storing match predictions. Skipping.")
             return
         try:
-            await self._upsert_data(
-                model_class=MatchPredictionTable,
-                instances=match_predictions,
-            )
+            store = self._upsert_data if overwrite else self._insert_data
+            await store(model_class=MatchPredictionTable, instances=match_predictions)
         except Exception:
-            logger.error("Bulk upsert of match predictions failed", exc_info=True)
+            logger.error("Bulk store of match predictions failed", exc_info=True)
             raise
 
     async def get_earliest_missing_prediction_time(self, predictor_name: str) -> Optional[datetime]:
