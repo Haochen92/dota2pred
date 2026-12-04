@@ -20,6 +20,10 @@ T = TypeVar("T", bound=SQLModel)  # Bind to SQLModel or a subclass
 
 logger = get_logger(__name__)
 
+# Postgres' wire protocol carries the bind-parameter count as a signed 16-bit integer,
+# so a single statement cannot bind more than this many values.
+MAX_QUERY_PARAMS = 32767
+
 
 class BaseRepository:
     """
@@ -42,6 +46,7 @@ class BaseRepository:
             input_values = [instance.model_dump() for instance in validated_inputs]
 
             on_conflict_keys = self._get_primary_key_names(model_class)
+            batch_size = self._cap_batch_size(model_class, batch_size)
 
             for i in range(0, len(input_values), batch_size):
                 batch = input_values[i : i + batch_size]
@@ -77,6 +82,7 @@ class BaseRepository:
             # twice in a single statement (CardinalityViolationError). Dedupe by primary
             # key, keeping the last occurrence, to match "last write wins" semantics.
             input_values = self._dedupe_by_keys(input_values, on_conflict_keys)
+            batch_size = self._cap_batch_size(model_class, batch_size)
 
             for i in range(0, len(input_values), batch_size):
                 batch = input_values[i : i + batch_size]
@@ -166,6 +172,15 @@ class BaseRepository:
         pk_columns = mapper.primary_key
 
         return [col.name for col in pk_columns]
+
+    def _cap_batch_size(self, model_class: Type[T], batch_size: int) -> int:
+        """Shrink batch_size so one multi-row statement stays within MAX_QUERY_PARAMS.
+
+        Every row binds one parameter per model field, so wide tables hit the limit
+        well before the default batch size (18 columns x 2000 rows = 36000 parameters).
+        """
+        rows_per_statement = MAX_QUERY_PARAMS // max(1, len(model_class.model_fields))
+        return max(1, min(batch_size, rows_per_statement))
 
     def _dedupe_by_keys(self, values: List[Dict[str, Any]], keys: List[str]) -> List[Dict[str, Any]]:
         """Dedupe rows by the given key columns, keeping the last occurrence of each key.
