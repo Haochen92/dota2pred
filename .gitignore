@@ -39,8 +39,9 @@ htmlcov/
 .nox/
 
 
-# lock files
+# lock files: ignore others, but keep every poetry.lock, because the service images install from them
 *.lock
+!poetry.lock
 
 # Environment Variables
 .env
