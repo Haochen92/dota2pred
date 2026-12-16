@@ -1,6 +1,8 @@
+"use client";
 
 import Image from "next/image";
 import { Flex } from "@mantine/core";
+import { useHeroImageSrc } from "@/hooks/useHeroImageSrc";
 
 type HeroAvatarProps = {
     hero_id: number
@@ -10,6 +12,7 @@ type HeroAvatarProps = {
 }
 
 export default function HeroAvatar ({hero_id, hero_name, minHeight, minWidth } : HeroAvatarProps) {
+    const image = useHeroImageSrc(hero_id, "icons");
 
     return (
     <Flex
@@ -24,7 +27,9 @@ export default function HeroAvatar ({hero_id, hero_name, minHeight, minWidth } :
         <Image
             fill={true}
             sizes="64px"
-            src={`/images/heroes/icons/${hero_id}.png`}
+            src={image.src}
+            unoptimized={image.unoptimized}
+            onError={image.onError}
             alt={hero_name ? `${hero_name}.png` : `${hero_id}.png`}
             style={{objectFit:"cover"}}
         />
