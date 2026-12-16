@@ -25,8 +25,9 @@ if ! flock -n 9; then
     exit 0
 fi
 
-# cron starts with a bare PATH; pick up node from nvm when it is installed that way.
-if ! command -v npm >/dev/null 2>&1 && [ -s "${NVM_DIR:-$HOME/.nvm}/nvm.sh" ]; then
+# cron starts with a bare PATH, where `node` can resolve to an old system package that
+# cannot run the sync script. Prefer the nvm-managed node whenever nvm is installed.
+if [ -s "${NVM_DIR:-$HOME/.nvm}/nvm.sh" ]; then
     # shellcheck disable=SC1091
     . "${NVM_DIR:-$HOME/.nvm}/nvm.sh" >/dev/null
 fi
